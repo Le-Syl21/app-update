@@ -65,11 +65,19 @@ pub struct App {
 impl App {
     /// `repo` is `"owner/name"` on GitHub, `version` the running version
     /// (`env!("CARGO_PKG_VERSION")`).
+    ///
+    /// To see your offer before there is something to offer, run a debug build
+    /// with `APP_UPDATE_AS=0.0.1`: it takes itself for that version.
     #[must_use]
     pub fn new(repo: impl Into<String>, version: impl Into<String>) -> Self {
+        let pretended = if cfg!(debug_assertions) {
+            std::env::var("APP_UPDATE_AS").ok()
+        } else {
+            None
+        };
         Self {
             repo: repo.into(),
-            version: version.into(),
+            version: pretended.unwrap_or_else(|| version.into()),
             asset: String::new(),
             binary: String::new(),
             companions: Vec::new(),

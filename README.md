@@ -60,6 +60,12 @@ match updater.state() {
 It asks `api.github.com` for the latest release when you call `check()`, and
 sends nothing else. Pre-releases and drafts are never offered.
 
+## See it before your next release
+
+In a debug build, `APP_UPDATE_AS=0.0.1 cargo run` takes itself for version 0.0.1
+and offers your latest release. Accepting it really installs it, over the debug
+build.
+
 ## What you need to publish
 
 A GitHub release with a tag such as `v1.2.3` (or `1.2.3`), and for each system a
