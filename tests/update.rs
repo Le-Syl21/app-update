@@ -158,6 +158,36 @@ fn a_program_updates_itself_and_restarts() {
     }
 }
 
+/// A macOS archive may hold `app -> My App.app/Contents/MacOS/app`.
+#[cfg(unix)]
+#[test]
+fn a_link_to_the_program_is_not_the_program() {
+    let new = read(example("new_version"));
+    let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    let mut tar = tar::Builder::new(gz);
+    let mut link = tar::Header::new_gnu();
+    link.set_entry_type(tar::EntryType::Symlink);
+    link.set_size(0);
+    tar.append_link(&mut link, "app", "folder/app").unwrap();
+    let mut file = tar::Header::new_gnu();
+    file.set_size(new.len() as u64);
+    file.set_mode(0o755);
+    tar.append_data(&mut file, "folder/app", new.as_slice())
+        .unwrap();
+    let content = tar.into_inner().unwrap().finish().unwrap();
+    let digest = sha256(&content);
+    let api = github("app.tar.gz", content, &digest);
+
+    let folder = tempfile::tempdir().unwrap();
+    let program = folder.path().join("app");
+    fs::copy(example("self_updating"), &program).unwrap();
+    let output = run(&program, &api, "app.tar.gz", "0.1.0");
+    assert!(output.status.success(), "{output:?}");
+    assert!(started(folder.path()).is_some());
+    assert!(!program.is_symlink());
+    assert_eq!(read(&program), new);
+}
+
 #[test]
 fn a_damaged_download_changes_nothing() {
     let old = example("self_updating");
@@ -216,12 +246,16 @@ fn a_signed_bundle_is_replaced_and_its_signature_holds() {
     let folder = tempfile::tempdir().unwrap();
     let release = tempfile::tempdir().unwrap();
     let app = bundle(folder.path(), &example("self_updating"), "0.1.0");
-    let new = bundle(release.path(), &example("new_version"), "0.2.0");
     let archive = release.path().join("app.zip");
+    let release = release.path().join("release");
+    fs::create_dir(&release).unwrap();
+    bundle(&release, &example("new_version"), "0.2.0");
+    fs::write(release.join("companion.txt"), "new companion").unwrap();
+    fs::write(folder.path().join("companion.txt"), "old companion").unwrap();
     run_ok(
         Command::new("ditto")
-            .args(["-c", "-k", "--keepParent"])
-            .args([&new, &archive]),
+            .args(["-c", "-k"])
+            .args([&release, &archive]),
     );
     let content = read(&archive);
     let digest = sha256(&content);
@@ -236,6 +270,7 @@ fn a_signed_bundle_is_replaced_and_its_signature_holds() {
         started(&app.join("Contents/MacOS")).as_deref(),
         Some("me/app 0.1.0 app.zip app")
     );
+    assert_eq!(read(folder.path().join("companion.txt")), b"new companion");
     fs::remove_file(app.join("Contents/MacOS/started.txt")).unwrap();
     run_ok(
         Command::new("codesign")
@@ -244,7 +279,7 @@ fn a_signed_bundle_is_replaced_and_its_signature_holds() {
     );
     assert_eq!(
         fs::read_dir(folder.path()).unwrap().count(),
-        1,
+        2,
         "nothing is left behind"
     );
 }

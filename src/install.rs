@@ -90,33 +90,40 @@ impl Place {
     pub(crate) fn install(&self, app: &App, archive: &Path, work: &Path) -> Result<(), Error> {
         let unpacked = work.join("new");
         unpack(archive, &unpacked)?;
-        let mut moves = Vec::new();
-        match self {
+        let (new, target) = match self {
             Self::Bundle(bundle) => {
                 let new = find(&unpacked, &|path| {
                     path.extension().is_some_and(|e| e == "app")
                         && path.join("Contents/MacOS").join(&app.binary).is_file()
                 })
                 .ok_or_else(|| format!("no .app with {} in the download", app.binary))?;
-                moves.push((new, bundle.clone()));
+                (new, bundle)
             }
             Self::Program(exe) => {
                 let name = format!("{}{}", app.binary, std::env::consts::EXE_SUFFIX);
+                // Not a link: moved out of the archive, it would lead nowhere.
                 let new = find(&unpacked, &|path| {
-                    path.is_file() && path.file_name().is_some_and(|n| n == name.as_str())
+                    path.is_file()
+                        && !path.is_symlink()
+                        && path.file_name().is_some_and(|n| n == name.as_str())
                 })
                 .ok_or_else(|| format!("no {name} in the download"))?;
                 make_executable(&new)?;
-                for companion in &app.companions {
-                    let (from, to) = (new.with_file_name(companion), exe.with_file_name(companion));
-                    if from.exists() && to.exists() {
-                        moves.push((from, to));
-                    }
-                }
-                // Last: the program only changes once the rest is there.
-                moves.push((new, exe.clone()));
+                (new, exe)
+            }
+        };
+        let mut moves = Vec::new();
+        for companion in &app.companions {
+            let (from, to) = (
+                new.with_file_name(companion),
+                target.with_file_name(companion),
+            );
+            if from.exists() && to.exists() {
+                moves.push((from, to));
             }
         }
+        // Last: the program only changes once the rest is there.
+        moves.push((new, target.clone()));
         replace_all(&moves, &work.join("old"))?;
         Ok(())
     }

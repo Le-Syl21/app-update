@@ -49,8 +49,8 @@ match updater.state() {
   place. If one of them cannot be, the old ones come back.
 - **macOS bundles.** A program inside a `.app` is replaced with its whole
   bundle, so the signature stays valid.
-- **Companion files.** A plugin or a library beside the program follows it:
-  `.companion("libmine.so")`.
+- **Companion files.** A plugin or a library beside the program (or beside its
+  `.app`) follows it: `.companion("libmine.so")`.
 - **Windows.** A running program cannot be deleted, but it can be moved: the old
   one goes at a later start.
 - **Programs that cannot replace themselves**: installed by a package, run from an

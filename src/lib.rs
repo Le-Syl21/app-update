@@ -35,7 +35,8 @@
 //!    the SHA-256 GitHub publishes for it. No checksum, no update;
 //! 2. replaces the running program, and the [companion files](App::companion)
 //!    beside it. On macOS a program inside a `.app` is replaced with its whole
-//!    bundle: another executable in the same bundle would break its signature;
+//!    bundle (another executable in the same bundle would break its signature),
+//!    and its companions are those beside the bundle;
 //! 3. leaves the old version in place when anything fails.
 //!
 //! A program that cannot replace itself (installed by a package, run from an
@@ -103,8 +104,8 @@ impl App {
         self
     }
 
-    /// Another file of the archive to replace, beside the program (a library, a
-    /// plugin). It is skipped when it is not beside the running program.
+    /// Another file of the archive to replace, beside the program or its `.app`
+    /// bundle (a library, a plugin). It is skipped when it is not there already.
     #[must_use]
     pub fn companion(mut self, name: impl Into<String>) -> Self {
         self.companions.push(name.into());
