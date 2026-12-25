@@ -22,7 +22,7 @@ jobs:
       - name: Check tag matches Cargo.toml version
         run: |
           TAG="${GITHUB_REF_NAME#v}"
-          TAG="${TAG%%-*}"   # ignore le suffixe pré-release (-rc/-beta) pour la comparaison
+          TAG="${TAG%%-*}"   # compare without the pre-release suffix (-rc/-beta)
           CARGO_VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           if [ "$TAG" != "$CARGO_VERSION" ]; then
             echo "Tag $TAG does not match Cargo.toml version $CARGO_VERSION"
@@ -35,33 +35,39 @@ jobs:
 
   publish-crate:
     name: Publish to crates.io
-    # La publication crates.io est le seul geste irréversible du pipeline
-    # (« yank » ne supprime rien) : elle passe donc en DERNIER, une fois la
-    # release GitHub — elle, révocable — effectivement créée. Si l'ordre était
-    # inverse, une release ratée laisserait un numéro de version brûlé.
+    # crates.io is the only irreversible step (a yank deletes nothing), so it
+    # runs last, once the GitHub release exists.
     needs: [verify, github-release]
-    # Pas de publish sur les pré-releases (v*-rc/-beta) : un publish crates.io est
-    # définitif (on ne peut que « yank »). Gaté au niveau du job pour qu'un tag
-    # pré-release ne déclenche même pas de demande d'approbation.
+    # Never publish a pre-release. Gated on the job, so that a pre-release tag
+    # does not even ask for an approval.
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
     environment: crates-io
     permissions:
       contents: read
-      id-token: write        # nécessaire pour demander le jeton OIDC à GitHub
+      id-token: write        # needed to request the OIDC token
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # Trusted Publishing : aucun secret longue durée. GitHub atteste l'identité
-      # du workflow (repo + fichier + environnement), crates.io vérifie cette
-      # attestation contre la config enregistrée et émet un jeton éphémère,
-      # révoqué automatiquement en fin de job.
+      # The very first version was published by hand (trusted publishing needs an
+      # existing crate), so a version that is already online is not an error.
+      - name: Is this version already on crates.io?
+        id: online
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -A "app-update release workflow" \
+            "https://crates.io/api/v1/crates/app-update/${GITHUB_REF_NAME#v}")
+          echo "crates.io answers $code"
+          if [ "$code" = 200 ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; fi
+      # Trusted publishing: no long-lived secret. crates.io checks the identity of
+      # this workflow (repository, file, environment) and issues a short-lived token.
       - name: Get a temporary crates.io token (OIDC)
         id: auth
+        if: steps.online.outputs.yes != 'true'
         uses: rust-lang/crates-io-auth-action@v1
 
       - name: cargo publish
+        if: steps.online.outputs.yes != 'true'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: cargo publish --all-features
